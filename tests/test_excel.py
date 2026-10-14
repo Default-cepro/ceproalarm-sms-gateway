@@ -132,3 +132,66 @@ def test_unsupported_brand_still_loads_with_fallback(tmp_path):
     # Fallback: "modelo marca" -> brand = last token, model = remaining tokens.
     assert df.iloc[0]["Marca"] == "widget"
     assert df.iloc[0]["Modelo"] == "acme"
+
+
+MAINTENANCE_PHONES = ["04141234567", "04149876543", "04141112222", "04140000000"]
+MAINTENANCE_BRANDS = ["GS-900 Wanwaytech", "VT08F - Protrack", "GS-900 Wanwaytech", "VT08F - Protrack"]
+
+
+def _make_status_workbook(path, statuses):
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Hoja1"
+    ws.append(HEADERS)
+    for i, status in enumerate(statuses):
+        ws.append([MAINTENANCE_PHONES[i], MAINTENANCE_BRANDS[i], "ABC123", status, ""])
+    wb.save(path)
+
+
+def test_load_devices_maintenance_flag_case_insensitive(tmp_path):
+    path = tmp_path / "lote.xlsx"
+    _make_status_workbook(path, ["MANTENIMIENTO", "ONLINE", "", "mantenimiento "])
+
+    df = load_devices(str(path), commands_config=COMMANDS)
+
+    assert list(df["__maintenance"]) == [True, False, False, True]
+
+
+def test_save_devices_skips_maintenance_and_applies_orange_fill(tmp_path):
+    path = tmp_path / "lote.xlsx"
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Hoja1"
+    ws.append(HEADERS)
+    ws.append(["04141234567", "GS-900 Wanwaytech", "ABC123", "MANTENIMIENTO", "ERROR_MANTENIMIENTO"])
+    ws.append(["04149876543", "VT08F - Protrack", "XYZ789", "ONLINE", ""])
+    ws.append(["04141112222", "GS-900 Wanwaytech", "DEF456", "", ""])
+    wb.save(path)
+
+    df = load_devices(str(path), commands_config=COMMANDS)
+    assert list(df["__maintenance"]) == [True, False, False]
+
+    df.loc[:, "Status"] = "OFFLINE"
+    df.loc[:, "Error"] = "NO_RESPONSE_TIMEOUT"
+    save_devices(df, str(path))
+
+    ws = openpyxl.load_workbook(path)["Hoja1"]
+    max_col = ws.max_column
+
+    # Maintenance row (row 2) keeps its Status/Error untouched.
+    assert ws.cell(row=2, column=4).value == "MANTENIMIENTO"
+    assert ws.cell(row=2, column=5).value == "ERROR_MANTENIMIENTO"
+
+    # Normal rows (rows 3 and 4) get the new Status/Error.
+    for row_idx in (3, 4):
+        assert ws.cell(row=row_idx, column=4).value == "OFFLINE"
+        assert ws.cell(row=row_idx, column=5).value == "NO_RESPONSE_TIMEOUT"
+
+    # Orange solid fill across the maintenance row only.
+    for col_idx in range(1, max_col + 1):
+        fill = ws.cell(row=2, column=col_idx).fill
+        assert fill.fill_type == "solid"
+        assert fill.start_color.rgb == "00FFC000"
+    for row_idx in (3, 4):
+        for col_idx in range(1, max_col + 1):
+            assert ws.cell(row=row_idx, column=col_idx).fill.fill_type != "solid"

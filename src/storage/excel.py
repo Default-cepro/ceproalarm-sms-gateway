@@ -4,6 +4,7 @@ from typing import Dict, List, Optional, Tuple, Mapping
 
 import pandas as pd
 from openpyxl import load_workbook
+from openpyxl.styles import PatternFill
 
 
 def _normalize_text(value: object) -> str:
@@ -186,6 +187,9 @@ def load_devices(path: str, commands_config: Optional[Mapping[str, object]] = No
             if header["status_col"] is not None:
                 current_status = str(sheet.cell(row=row_idx, column=header["status_col"]).value or "").strip()
 
+            # Business rule: a Status of "MANTENIMIENTO" takes the row out of monitoring.
+            is_maintenance = _normalize_text(current_status) == "mantenimiento"
+
             current_error = ""
             if header["error_col"] is not None:
                 current_error = str(sheet.cell(row=row_idx, column=header["error_col"]).value or "").strip()
@@ -206,6 +210,7 @@ def load_devices(path: str, commands_config: Optional[Mapping[str, object]] = No
                     "__row": row_idx,
                     "__status_col": header["status_col"],
                     "__error_col": header["error_col"],
+                    "__maintenance": is_maintenance,
                 }
             )
 
@@ -226,6 +231,14 @@ def save_devices(df: pd.DataFrame, path: str):
 
         ws = workbook[sheet_name]
         row_idx = int(excel_row)
+
+        # Maintenance rows keep their Status/Error; only the row highlight changes.
+        is_maintenance = row.get("__maintenance")
+        if pd.notna(is_maintenance) and bool(is_maintenance):
+            fill = PatternFill(start_color="FFC000", end_color="FFC000", fill_type="solid")
+            for col_idx in range(1, ws.max_column + 1):
+                ws.cell(row=row_idx, column=col_idx).fill = fill
+            continue
 
         status_col = row.get("__status_col")
         if status_col and not pd.isna(status_col):

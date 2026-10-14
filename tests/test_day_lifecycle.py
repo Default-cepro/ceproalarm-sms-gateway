@@ -306,3 +306,35 @@ async def test_finalize_day_writes_status_and_notifies(tmp_path):
 
     # Persistence cleared at day close.
     assert persistence.cleared is True
+
+
+class _CapturingLogger(_Logger):
+    def __init__(self):
+        self.messages = []
+
+    def info(self, *args, **kwargs):
+        if args:
+            self.messages.append(str(args[0]))
+
+
+def test_prepare_daily_excel_states_excludes_maintenance_rows(tmp_path):
+    xlsx = tmp_path / "lote.xlsx"
+    _make_xlsx(
+        xlsx,
+        [
+            ["04141234567", "protrack vt08f", "ABC123", "MANTENIMIENTO", ""],
+            ["04149876543", "protrack vt08f", "XYZ789", "", ""],
+        ],
+    )
+    logger = _CapturingLogger()
+
+    states = day_lifecycle._prepare_daily_excel_states([str(xlsx)], logger)
+
+    assert len(states) == 1
+    state = states[0]
+    # The maintenance row (DataFrame index 0) is neither valid nor unsupported;
+    # base_df keeps it so finalize leaves its cells untouched.
+    assert state.valid_indexes == [1]
+    assert state.invalid_devices == []
+    assert len(state.base_df) == 2
+    assert any("MANTENIMIENTO omitidas" in message for message in logger.messages)

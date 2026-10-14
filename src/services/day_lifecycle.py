@@ -85,6 +85,20 @@ def _prepare_daily_excel_states(
             df["Error"] = ""
 
         valid_indexes, invalid_devices = validate_devices(df, COMMANDS)
+
+        # MANTENIMIENTO rows are excluded from monitoring: no SMS rounds, untouched cells.
+        maintenance_indexes: set[Any] = set()
+        if "__maintenance" in df.columns:
+            maintenance_indexes = {idx for idx, flag in df["__maintenance"].items() if bool(flag)}
+        if maintenance_indexes:
+            valid_indexes = [idx for idx in valid_indexes if idx not in maintenance_indexes]
+            invalid_devices = [
+                (idx, error_message)
+                for idx, error_message in invalid_devices
+                if idx not in maintenance_indexes
+            ]
+            logger.info(f"{len(maintenance_indexes)} fila(s) en MANTENIMIENTO omitidas en {excel_path}")
+
         normalized_invalid = [(idx, str(error_message)) for idx, error_message in invalid_devices]
 
         aggregate: dict[Any, DeviceAggregate] = {idx: DeviceAggregate() for idx in valid_indexes}
