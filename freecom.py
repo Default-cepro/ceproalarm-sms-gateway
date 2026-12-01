@@ -24,7 +24,7 @@ from src.core.phones import normalize_phone, format_phone_for_local_api
 from src.storage.excel import load_devices
 
 # Pequeña pausa entre envíos para no saturar el teléfono.
-SEND_DELAY_SECONDS = 0.4
+SEND_DELAY_SECONDS = 4
 
 
 def setup_logging():
